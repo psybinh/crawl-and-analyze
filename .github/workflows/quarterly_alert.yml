@@ -43,6 +43,7 @@ jobs:
       - name: Upload output files as artifact
         uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: financial-data-${{ github.run_id }}
           path: data/
