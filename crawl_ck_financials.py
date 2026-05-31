@@ -1,5 +1,11 @@
+import os
+from datetime import datetime
 import pandas as pd
 from playwright.sync_api import sync_playwright
+
+os.makedirs('data', exist_ok=True)
+RUN_TS = datetime.now().strftime('%Y%m%d_%H%M%S')
+OUTPUT_FILE = f'data/ck_crawl_financials_{RUN_TS}.csv'
 
 ck_link_df = pd.read_csv('ckc_data.csv', sep='\t')
 
@@ -190,5 +196,5 @@ with sync_playwright() as p:
 df_out = pd.DataFrame(all_rows, columns=[
     'ma', 'quy', 'doanh_thu', 'loi_nhuan_sau_thue', 'tong_tai_san', 'von_chu_so_huu'
 ])
-df_out.to_csv('ck_crawl_financials_output.csv', sep='\t', index=False, encoding='utf-8')
-print(f"\nHoàn thành! {len(df_out)} dòng -> ck_crawl_financials_output.csv")
+df_out.to_csv(OUTPUT_FILE, sep='\t', index=False, encoding='utf-8')
+print(f"\nHoàn thành! {len(df_out)} dòng -> {OUTPUT_FILE}")

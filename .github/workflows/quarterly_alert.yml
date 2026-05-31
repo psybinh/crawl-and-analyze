@@ -1,0 +1,122 @@
+name: Quarterly Financial Alert
+
+on:
+  schedule:
+    # Deadline công bố BCTC quý theo Thông tư 96/2020/TT-BTC (công ty niêm yết):
+    #   Q1  (kết thúc 31/3)  → hạn 30/4  → chạy ngày 1/5
+    #   Q2  (kết thúc 30/6)  → hạn 30/7  → chạy ngày 1/8
+    #   Q3  (kết thúc 30/9)  → hạn 30/10 → chạy ngày 1/11
+    #   Q4  (kết thúc 31/12) → hạn 30/1  → chạy ngày 1/2
+    # GitHub Actions cron chạy theo UTC, 8h sáng VN = 1h UTC
+    - cron: '0 1 1 2,5,8,11 *'
+  workflow_dispatch:  # cho phép chạy thủ công
+
+jobs:
+  crawl-and-analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install pandas playwright
+
+      - name: Install Chromium
+        run: |
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Crawl financial data
+        run: python crawl_ck_financials.py
+
+      - name: Analyze anomalies
+        run: python analyze_financials.py
+
+      - name: Upload output files as artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: financial-data-${{ github.run_id }}
+          path: data/
+          retention-days: 90
+
+      - name: Commit updated data to repo
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/ || true
+          git diff --cached --quiet || git commit -m "data: BCTC $(date +'%Y-%m-%d %H:%M')"
+          git push || true
+
+      - name: Check if anomalies exist
+        id: check
+        run: |
+          f=$(ls data/ck_dotbien_*.csv 2>/dev/null | sort | tail -1)
+          if [ -n "$f" ]; then
+            lines=$(tail -n +2 "$f" | grep -c . || true)
+            echo "count=$lines" >> $GITHUB_OUTPUT
+            echo "file=$f"      >> $GITHUB_OUTPUT
+          else
+            echo "count=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create GitHub Issue with alert
+        if: steps.check.outputs.count > 0
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const csv = fs.readFileSync('${{ steps.check.outputs.file }}', 'utf8').trim();
+            const lines = csv.split('\n');
+            const header = lines[0].split('\t');
+            const dataLines = lines.slice(1);
+
+            const now = new Date();
+            const q = Math.ceil((now.getMonth() + 1) / 3);
+            const year = now.getFullYear();
+
+            // Build markdown table
+            const mdHeader = '| ' + header.join(' | ') + ' |';
+            const mdSep    = '| ' + header.map(() => '---').join(' | ') + ' |';
+            const mdRows   = dataLines.slice(0, 50)
+              .map(l => '| ' + l.split('\t').join(' | ') + ' |')
+              .join('\n');
+
+            const truncNote = dataLines.length > 50
+              ? `\n> ⚠️ Chỉ hiển thị 50/${dataLines.length} dòng. Xem file đầy đủ trong artifact.`
+              : '';
+
+            const body = [
+              `## 🔔 Cảnh báo đột biến tài chính — Q${q}/${year}`,
+              '',
+              `**Tổng số trường hợp phát hiện:** ${dataLines.length}`,
+              '',
+              mdHeader,
+              mdSep,
+              mdRows,
+              truncNote,
+              '',
+              `---`,
+              `📎 [Artifact đầy đủ](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})`,
+            ].join('\n');
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Alert] Đột biến tài chính Q${q}/${year} — ${dataLines.length} trường hợp`,
+              body: body,
+              labels: ['financial-alert'],
+            });
+            core.info(`Đã tạo GitHub Issue với ${dataLines.length} trường hợp đột biến.`);
+
+      - name: No anomalies — log only
+        if: steps.check.outputs.count == 0
+        run: echo "✅ Không phát hiện đột biến trong kỳ này."

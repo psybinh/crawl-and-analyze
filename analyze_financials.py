@@ -7,13 +7,23 @@ Tiêu chí đột biến:
   Nếu cả hai đều bật cờ -> đột biến "mạnh"
 """
 
+import glob
+import os
 import re
+from datetime import datetime
 import pandas as pd
 import numpy as np
 
-INPUT_FILE = 'ck_crawl_financials_output.csv'
-THRESHOLD_QOQ = 0.20   # 50% thay đổi so quý trước
-THRESHOLD_YOY = 0.20   # 25% thay đổi so cùng quý năm ngoái
+os.makedirs('data', exist_ok=True)
+RUN_TS = datetime.now().strftime('%Y%m%d_%H%M%S')
+OUTPUT_FILE = f'data/ck_dotbien_{RUN_TS}.csv'
+
+# Tự tìm file crawl mới nhất trong data/
+_crawl_files = sorted(glob.glob('data/ck_crawl_financials_*.csv'))
+INPUT_FILE = _crawl_files[-1] if _crawl_files else 'data/ck_crawl_financials.csv'
+
+THRESHOLD_QOQ = 0.20
+THRESHOLD_YOY = 0.20
 RECENT_N = 1           # kiểm tra 1 quý gần nhất
 
 
@@ -140,9 +150,9 @@ def main():
         print(sub[['ma','quy','chi_tieu','gia_tri','qoq_%','yoy_%','huong']].to_string(index=False))
 
     out.drop(columns=[], errors='ignore').to_csv(
-        'ck_dotbien_output.csv', sep='\t', index=False, encoding='utf-8'
+        OUTPUT_FILE, sep='\t', index=False, encoding='utf-8'
     )
-    print(f"\n-> Kết quả lưu tại ck_dotbien_output.csv ({len(out)} dòng)")
+    print(f"\n-> Kết quả lưu tại {OUTPUT_FILE} ({len(out)} dòng)")
 
 
 if __name__ == '__main__':
